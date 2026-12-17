@@ -47,6 +47,7 @@ import org.geoserver.catalog.ResourceInfo;
 import org.geoserver.catalog.StyleInfo;
 import org.geoserver.catalog.WorkspaceInfo;
 import org.geoserver.config.GeoServerDataDirectory;
+import org.geoserver.config.util.XStreamPersister;
 import org.geoserver.config.util.XStreamPersisterFactory;
 import org.geoserver.platform.resource.Resource;
 import org.geoserver.platform.resource.Resources;
@@ -131,15 +132,31 @@ public class CatalogUtil {
         for (MetadataLinkInfo mdli : resource.getMetadataLinks()) {
             re.addMetadataLinkInfo(mdli.getType(), mdli.getMetadataType(), mdli.getContent());
         }
+        XStreamPersister xp = persisterFactory.createXMLPersister();
+        class BriefMapTypeLookup extends XStreamPersister.BreifMapConverter {
+            BriefMapTypeLookup() {
+                xp.super();
+            }
+
+            String typeId(Class<?> clazz) {
+                return getComplexTypeId(clazz);
+            }
+        }
+        BriefMapTypeLookup typeLookup = new BriefMapTypeLookup();
         for (Map.Entry<String, Serializable> entry : resource.getMetadata().entrySet()) {
             if (!ArrayUtils.contains(IGNORE_METADATA, entry.getKey())) {
-                if (entry.getValue() instanceof String) {
-                    re.addMetadataString(entry.getKey(), (String) entry.getValue());
-                } else if (entry.getValue() != null) {
+                Serializable value = entry.getValue();
+                if (value instanceof String || value instanceof Boolean || value instanceof Number) {
+                    re.addMetadataString(entry.getKey(), value.toString());
+                } else if (value != null) {
                     JDomWriter writer = new JDomWriter();
-                    persisterFactory.createXMLPersister().getXStream().marshal(entry.getValue(), writer);
-                    re.addMetadata(
-                            entry.getKey(), (Element) writer.getTopLevelNodes().get(0));
+                    xp.getXStream().marshal(value, writer);
+                    Element element = (Element) writer.getTopLevelNodes().get(0);
+                    String complexTypeId = typeLookup.typeId(value.getClass());
+                    if (complexTypeId != null) {
+                        element.setName(complexTypeId);
+                    }
+                    re.addMetadata(entry.getKey(), element);
                 }
             }
         }
